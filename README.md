@@ -14,8 +14,7 @@ draws of them), decides which predictions to trust, and abstains on the rest.
 Other names for the same idea: *classification with abstention*, *learning to
 reject*, *selective prediction*.
 
-> Status: early development (`0.0.0.9000`). Classification only; selective
-> regression is planned.
+> Classification only; selective regression is planned.
 
 ## Idea
 
@@ -37,16 +36,18 @@ reject*, *selective prediction*.
 | Scores | `uncert_lc()`, `uncert_margin()`, `uncert_entropy()` | Eqs. 15–17 |
 | Scores from posterior draws | `uncert_var()`, `uncert_mi()` | Eqs. 18–19 |
 | Custom score | `uncert_custom()` | |
-| Targets | `target_threshold()`, `target_coverage()`, `target_level()` (LABEL), `target_metric()` | |
+| Targets | `target_threshold()`, `target_coverage()`, `target_level()` (LABEL), `target_metric()`, `target_risk()` (guaranteed error rate), `target_cost()` (rejection and error costs) | |
 | Selection | `selective_fit(strategy = "global" \| "class_conditional" \| "label")` | Alg. 1; LABEL (Sadinle et al., 2019) |
 | Apply to new data | `predict()` | |
 | Measures at one operating point | `selective_measures()`: coverage, class-specific coverage, risk, generalized risk, accuracy, IAM | Eqs. 2–3, 20–24 |
 | Curves | `selective_curve()`, `plot()` | Figs. 2–6 |
 | Areas | `aurc()`, `augrc()`, `auac()`, `auic()`, `ca_aurc()`, `ca_augrc()`, `auc_all()` | Eqs. 10–11, 22, 25–27 |
+| Excess and normalized AURC | `eaurc()`, `naurc()` | |
+| Bootstrap intervals for the areas | `auc_boot()` | |
 | Metrics (for targets and curves) | `metric_accuracy()`, `metric_error_rate()`, `metric_balanced_accuracy()`, `metric_macro_f1()`, `metric_iam()`, `metric_custom()` for your own | |
 
-Not included yet: the Friedman/Wilcoxon comparison and the bootstrap
-intervals of the paper, selective regression.
+Not included: the Friedman/Wilcoxon comparison of the paper and selective
+regression.
 
 ## Example
 
@@ -76,6 +77,15 @@ plot(cv, "class_coverage")           # class coverage against total coverage
 # Largest coverage with accuracy >= 0.95 on accepted rows
 selective_fit(cal_p, cal_y, target = target_metric(metric_accuracy(), 0.95))
 
+# Error rate <= 5 % on accepted rows, guaranteed with 95 % confidence
+selective_fit(cal_p, cal_y, target = target_risk(0.05, delta = 0.05))
+
+# Cheapest rule when a rejection costs 0.2 and an error costs 1
+selective_fit(cal_p, cal_y, target = target_cost(reject = 0.2, error = 1))
+
+# Bootstrap confidence intervals for the areas on the test set
+auc_boot(sel, test_p, test_y)
+
 # Hand over the trained model and raw predictors instead of probabilities
 predict(sel, new_data = new_x, model = fitted_model)
 # (uses predict(model, new_data, type = "prob"); give `prob_fun` for other model classes)
@@ -99,8 +109,10 @@ vector.
   evaluated on the accepted observations only. Pass your own with `metric_custom()`.
 * **Thresholds come from calibration data.** Fit the threshold on data the
   classifier was not trained on. `selective_curve(sel, probs, truth)` applies those
-  thresholds to a separate evaluation set. Distribution-free guarantees on
-  selective risk are not implemented yet.
+  thresholds to a separate evaluation set.
+* **Risk guarantee.** `target_risk()` uses exact binomial bounds on a fixed set
+  of candidate thresholds. It assumes that calibration and new data are
+  independent draws from the same distribution.
 * **Scores follow the paper.** `uncert_lc()` and `uncert_entropy()` are
   unnormalised by default; `normalize = TRUE` rescales them to `[0, 1]`.
 * **Area conventions.** The paper gives the integrals but not how the
@@ -113,7 +125,7 @@ vector.
 
 ```r
 # install.packages("remotes")
-remotes::install_local("path/to/selectivePredKit")
+remotes::install_github("fatihsaglam/selectivePredKit")
 ```
 
 Or open `selectivePredKit.Rproj` in RStudio and use *Build → Install* or

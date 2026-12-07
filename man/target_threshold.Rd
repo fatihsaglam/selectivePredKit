@@ -5,6 +5,8 @@
 \alias{target_coverage}
 \alias{target_level}
 \alias{target_metric}
+\alias{target_risk}
+\alias{target_cost}
 \title{Targets: how the acceptance threshold is chosen}
 \usage{
 target_threshold(threshold)
@@ -14,6 +16,10 @@ target_coverage(coverage)
 target_level(alpha)
 
 target_metric(metric, value)
+
+target_risk(risk, delta = 0.05, n_candidates = 20L)
+
+target_cost(reject, error = 1)
 }
 \arguments{
 \item{threshold}{A single finite number.}
@@ -26,6 +32,18 @@ target_metric(metric, value)
 
 \item{value}{The value the metric has to reach on the accepted
 observations.}
+
+\item{risk}{Largest acceptable error rate among accepted observations, in
+\verb{(0, 1)}.}
+
+\item{delta}{Probability with which the guarantee may fail, in \verb{(0, 1)}.}
+
+\item{n_candidates}{Number of candidate coverage levels.}
+
+\item{reject}{Cost of rejecting one observation, a non-negative number.}
+
+\item{error}{Cost of an accepted error: a single positive number, or a
+vector named by the true class.}
 }
 \value{
 An object of class \code{sp_target}.
@@ -38,12 +56,15 @@ threshold(s). Observations with \code{score <= threshold} are accepted.
 \itemize{
 \item \code{target_threshold()}: use a given score threshold directly. No labels
 are needed. Only for the \code{"global"} strategy.
-\item \code{target_coverage()}: choose the smallest threshold that accepts at
-least the requested share of observations. No labels are needed. With
+\item \code{target_coverage()}: accept the requested share of observations. The
+threshold is the sample quantile (type 7) of the calibration scores, as
+in Sağlam et al. (2026), so the realised calibration coverage can be
+below the request by less than one observation (per predicted class for
+the \code{"class_conditional"} strategy). No labels are needed. With
 the \code{"global"} strategy the share refers to all observations; with the
 \code{"class_conditional"} strategy it applies to each predicted class
 separately (coverage matching, Algorithm 1 of Sağlam et al., 2026). With
-tied scores the realised coverage can be slightly larger.
+tied scores the realised coverage can be larger.
 \item \code{target_level()}: the error level \code{alpha} of the \code{"label"} strategy
 (Sadinle et al., 2019): each prediction set contains the true class with
 probability at least \code{1 - alpha}. Larger \code{alpha} gives larger coverage.
@@ -53,13 +74,63 @@ selective metric on the accepted observations still satisfies the
 condition. The condition is \code{metric >= value} for metrics where higher
 is better and \code{metric <= value} otherwise. Labels are required. The
 metric is not assumed to be monotone in the threshold, so a grid of
-levels is scanned (see \code{n_grid} in \code{\link[=selective_fit]{selective_fit()}}).
+levels is scanned (see \code{n_grid} in \code{\link[=selective_fit]{selective_fit()}}). The condition
+holds on the calibration data only; use \code{target_risk()} for a guarantee.
+\item \code{target_risk()}: choose the largest coverage whose error rate on accepted
+observations is \strong{guaranteed} to be at most \code{risk} with probability at
+least \code{1 - delta} over the calibration sample. See the section on the
+guarantee. Labels are required.
+\item \code{target_cost()}: choose the threshold(s) with the smallest average cost
+on the calibration data, when rejecting costs \code{reject} and an accepted
+error costs \code{error} (Chow, 1970). \code{error} can differ by true class, for
+example to make missing a rare disease expensive. Labels are required.
+If the probabilities are well calibrated and \code{error} is a single number,
+Chow's rule itself needs no labels: use \code{\link[=uncert_lc]{uncert_lc()}} with
+\code{target_threshold(reject / error)}.
 }
 }
+\section{Risk guarantee}{
+
+\code{target_risk()} assumes that calibration and new observations are
+independent draws from the same distribution, and that neither the
+classifier nor the score was tuned on the calibration data. A fixed set of
+\code{n_candidates} coverage levels is tested with the exact binomial
+(Clopper-Pearson) upper bound, and \code{delta} is divided by the number of
+candidates to account for choosing among them. The idea follows the
+selection with guaranteed risk of Geifman and El-Yaniv (2017) and Learn
+then Test (Angelopoulos et al., 2021), but the candidates are fixed in
+advance rather than found by a binary search.
+
+With the \code{"class_conditional"} strategy \code{delta} is also divided by the
+number of classes, and the guarantee holds for \strong{every predicted class}
+at the same time: among accepted observations predicted as class \code{k}, at
+most a share \code{risk} is wrong. It is not a guarantee for each true class.
+Small classes need enough observations: even without any error, about
+\code{log(n_candidates * K / delta) / risk} accepted observations are required
+in each predicted class. Classes that cannot be certified are always
+rejected, with a warning.
+}
+
 \examples{
 target_threshold(0.3)
 target_coverage(0.8)
 target_level(0.1)
 target_metric(metric_accuracy(), value = 0.95)
 target_metric(metric_error_rate(), value = 0.05)
+target_risk(0.05, delta = 0.1)
+target_cost(reject = 0.2)
+target_cost(reject = 0.2, error = c(healthy = 1, ill = 5))
+}
+\references{
+Angelopoulos AN, Bates S, Candès EJ, Jordan MI, Lei L (2021). Learn then
+test: Calibrating predictive algorithms to achieve risk control.
+\doi{10.48550/arXiv.2110.01052}
+
+Chow CK (1970). On optimum recognition error and reject tradeoff. \emph{IEEE
+Transactions on Information Theory}, 16(1), 41-46.
+\doi{10.1109/TIT.1970.1054406}
+
+Geifman Y, El-Yaniv R (2017). Selective classification for deep neural
+networks. \emph{Advances in Neural Information Processing Systems}, 30.
+\doi{10.48550/arXiv.1705.08500}
 }

@@ -51,8 +51,10 @@ sp_make_thr_fun <- function(cal_s, cal_pred, classes, strategy, warn = TRUE,
 # LABEL (Sadinle, Lei & Wasserman, 2019), split-conformal version. For each
 # true class k the threshold t_k is an order statistic of the calibration
 # probabilities of class k among the observations whose true class is k:
-# the sorted value at index ceiling(alpha * (n_k + 1) - 1), clipped to the
-# range of the scores (0 for a class absent from the calibration data).
+# the sorted value at index ceiling(alpha * (n_k + 1) - 1). When that index is
+# 0 the class has too few observations for the level alpha; its threshold is
+# then 0, so the class is in every set and the error level is respected. The
+# same holds for a class absent from the calibration data.
 # Returns `alphas -> matrix (length(alphas) x K)` with one column per class.
 sp_label_thr_fun <- function(P, truth, classes) {
   K <- length(classes)
@@ -64,8 +66,8 @@ sp_label_thr_fun <- function(P, truth, classes) {
       nk <- length(srt[[k]])
       if (nk == 0L) next
       idx <- ceiling(alphas * (nk + 1) - 1)
-      idx <- pmin(pmax(idx, 1L), nk)
-      tm[, k] <- srt[[k]][idx]
+      use <- idx >= 1
+      tm[use, k] <- srt[[k]][pmin(idx[use], nk)]
     }
     tm
   }
@@ -145,7 +147,9 @@ sp_sweep <- function(thr_fun, alphas, strategy, s, pred, truth, P, classes,
   out
 }
 
-sp_as_curve <- function(df, score, strategy, classes) {
+# `full_risk` is the error rate of the classifier without rejection.
+sp_as_curve <- function(df, score, strategy, classes, full_risk) {
+  attr(df, "full_risk") <- full_risk
   attr(df, "score") <- score$name
   attr(df, "strategy") <- strategy
   attr(df, "classes") <- classes
@@ -228,34 +232,39 @@ selective_curve <- function(object, ...) {
 selective_curve.sp_selector <- function(object, probs = NULL, truth = NULL,
                                  n_grid = 101L, metrics = list(), ...) {
   metrics <- sp_check_metrics(metrics)
-  classes <- object$classes
-  thr_fun <- sp_make_thr_fun(object$cal$score, object$cal$pred, classes,
-                             object$strategy, warn = FALSE,
-                             cal_truth = object$cal$truth,
-                             cal_P = object$cal$probs)
+  ev <- sp_eval_data(object, probs, truth)
+  alphas <- seq(0, 1, length.out = n_grid)
+  df <- sp_sweep(sp_selector_thr_fun(object), alphas, object$strategy, ev$s,
+                 ev$pred, ev$y, ev$P, object$classes, metrics)
+  sp_as_curve(df, object$score, object$strategy, object$classes,
+              mean(ev$pred != ev$y))
+}
+
+# Thresholds as a function of the level, from the stored calibration data.
+sp_selector_thr_fun <- function(object) {
+  sp_make_thr_fun(object$cal$score, object$cal$pred, object$classes,
+                  object$strategy, warn = FALSE,
+                  cal_truth = object$cal$truth, cal_P = object$cal$probs)
+}
+
+# Scores, predictions, truth and probabilities of the evaluation data (the
+# stored calibration data when `probs` is NULL).
+sp_eval_data <- function(object, probs, truth) {
   if (is.null(probs)) {
     if (is.null(object$cal$truth)) {
       stop("The selector was fitted without `truth`. Supply `probs` and ",
            "`truth` to evaluate it.", call. = FALSE)
     }
-    s <- object$cal$score
-    pred <- object$cal$pred
-    y <- object$cal$truth
-    P <- object$cal$probs
-  } else {
-    prep <- sp_prepare(probs, classes, "probs")
-    P <- prep$P
-    s <- sp_compute_score(object$score, P, prep$draws)
-    pred <- sp_pred_class(P)
-    if (is.null(truth)) {
-      stop("`truth` is required when `probs` is supplied.", call. = FALSE)
-    }
-    y <- sp_as_truth(truth, classes, nrow(P))
+    return(list(s = object$cal$score, pred = object$cal$pred,
+                y = object$cal$truth, P = object$cal$probs))
   }
-  alphas <- seq(0, 1, length.out = n_grid)
-  df <- sp_sweep(thr_fun, alphas, object$strategy, s, pred, y, P, classes,
-                 metrics)
-  sp_as_curve(df, object$score, object$strategy, classes)
+  prep <- sp_prepare(probs, object$classes, "probs")
+  s <- sp_compute_score(object$score, prep$P, prep$draws)
+  if (is.null(truth)) {
+    stop("`truth` is required when `probs` is supplied.", call. = FALSE)
+  }
+  list(s = s, pred = sp_pred_class(prep$P),
+       y = sp_as_truth(truth, object$classes, nrow(prep$P)), P = prep$P)
 }
 
 #' @rdname selective_curve
@@ -406,10 +415,13 @@ sp_as_curve_arg <- function(x, need = "risk") {
   x
 }
 
-sp_class_area <- function(x, ycol, left) {
+sp_class_area <- function(x, ycol, left, by_class = FALSE) {
   cols <- grep("^coverage_", names(x), value = TRUE)
   a <- vapply(cols, function(cn) sp_area(x[[cn]], x[[ycol]], left),
               numeric(1))
+  if (isTRUE(by_class)) {
+    return(stats::setNames(a, sub("^coverage_", "", cols)))
+  }
   mean(a, na.rm = TRUE)
 }
 
@@ -447,8 +459,10 @@ sp_class_area <- function(x, ycol, left) {
 #'
 #' @param x An `sp_curve` computed with `truth`, or a fitted `sp_selector`.
 #' @param extend Complete the area to coverage 0, see Details.
+#' @param by_class Return the area of every class instead of their average.
 #'
-#' @return A single number (a named vector for `auc_all()`).
+#' @return A single number; a named vector for `auc_all()` and for
+#'   `by_class = TRUE`.
 #' @references
 #' Sağlam F, Özgen Ü, Uygun A, Dinçer OS, Albayrak C (2026). Selective
 #' classification under imbalance in multiclass settings: A novel metric for
@@ -458,7 +472,8 @@ sp_class_area <- function(x, ycol, left) {
 #' Traub J, et al. (2024). Overcoming common flaws in the evaluation of
 #' selective classification systems. *Advances in Neural Information
 #' Processing Systems*, 37, 2323-2347.
-#' @seealso [selective_curve()]
+#' @seealso [selective_curve()], [eaurc()] for normalized versions of the
+#'   AURC, [auc_boot()] for confidence intervals
 #' @examples
 #' set.seed(1)
 #' logits <- matrix(rnorm(900, sd = 2), ncol = 3)
@@ -469,6 +484,7 @@ sp_class_area <- function(x, ycol, left) {
 #' cv <- selective_curve(p, y)
 #' auc_all(cv)
 #' aurc(cv)
+#' ca_aurc(cv, by_class = TRUE)
 #' @name auc_all
 NULL
 
@@ -502,16 +518,16 @@ auic <- function(x) {
 
 #' @rdname auc_all
 #' @export
-ca_aurc <- function(x, extend = FALSE) {
+ca_aurc <- function(x, extend = FALSE, by_class = FALSE) {
   x <- sp_as_curve_arg(x)
-  sp_class_area(x, "risk", if (extend) "constant" else "none")
+  sp_class_area(x, "risk", if (extend) "constant" else "none", by_class)
 }
 
 #' @rdname auc_all
 #' @export
-ca_augrc <- function(x, extend = FALSE) {
+ca_augrc <- function(x, extend = FALSE, by_class = FALSE) {
   x <- sp_as_curve_arg(x)
-  sp_class_area(x, "gen_risk", if (extend) "zero" else "none")
+  sp_class_area(x, "gen_risk", if (extend) "zero" else "none", by_class)
 }
 
 #' @rdname auc_all
@@ -521,6 +537,89 @@ auc_all <- function(x, extend = FALSE) {
   c(AURC = aurc(x, extend), AUGRC = augrc(x, extend),
     AUAC = auac(x, extend), AUIC = auic(x),
     CA_AURC = ca_aurc(x, extend), CA_AUGRC = ca_augrc(x, extend))
+}
+
+#' Excess and normalized AURC
+#'
+#' The AURC depends on the error rate of the classifier as well as on how well
+#' the score ranks its errors, so it is hard to compare across classifiers.
+#' These two measures compare the score with an ideal and a random one.
+#'
+#' * `eaurc()`: excess AURC (Geifman et al., 2019), the AURC minus the AURC of
+#'   an ideal score that ranks every error behind every correct prediction.
+#'   0 is ideal.
+#' * `naurc()`: normalized AURC (Cattelan and Silva, 2024), the excess AURC
+#'   divided by the excess AURC of a random score. 0 is ideal, 1 is as good as
+#'   random and values above 1 are worse than random. `NA` when the
+#'   classifier makes no errors or only errors.
+#'
+#' The ideal score has selective risk `max(0, 1 - (1 - r) / c)` at coverage
+#' `c`, where `r` is the error rate without rejection, and a random score has
+#' risk `r` everywhere. Both reference areas are computed at the coverage
+#' points of the curve with the same trapezoidal rule as the AURC, so the
+#' three areas cover the same range.
+#'
+#' The references assume that rejection does not change the predicted class,
+#' so the measures are not available for the `"label"` strategy.
+#'
+#' @param x An `sp_curve` computed with `truth`, or a fitted `sp_selector`.
+#' @param extend Complete the areas to coverage 0, see [auc_all()].
+#' @return A single number.
+#' @references
+#' Cattelan LFP, Silva D (2024). How to fix a broken confidence estimator:
+#' Evaluating post-hoc methods for selective classification with deep neural
+#' networks. \doi{10.48550/arXiv.2305.15508}
+#'
+#' Geifman Y, Uziel G, El-Yaniv R (2019). Bias-reduced uncertainty estimation
+#' for deep neural classifiers. \doi{10.48550/arXiv.1805.08206}
+#' @seealso [auc_all()]
+#' @examples
+#' set.seed(1)
+#' logits <- matrix(rnorm(900, sd = 2), ncol = 3)
+#' p <- exp(logits) / rowSums(exp(logits))
+#' colnames(p) <- c("a", "b", "c")
+#' y <- factor(apply(p, 1, function(r) sample(colnames(p), 1, prob = r)),
+#'             levels = colnames(p))
+#' cv <- selective_curve(p, y)
+#' eaurc(cv)
+#' naurc(cv)
+#' @export
+eaurc <- function(x, extend = FALSE) {
+  a <- sp_reference_areas(x, extend)
+  a[["aurc"]] - a[["ideal"]]
+}
+
+#' @rdname eaurc
+#' @export
+naurc <- function(x, extend = FALSE) {
+  a <- sp_reference_areas(x, extend)
+  den <- a[["random"]] - a[["ideal"]]
+  if (is.na(den) || den <= 1e-12) {
+    return(NA_real_)
+  }
+  (a[["aurc"]] - a[["ideal"]]) / den
+}
+
+# AURC together with the AURC of an ideal and of a random score.
+sp_reference_areas <- function(x, extend) {
+  x <- sp_as_curve_arg(x)
+  if (identical(attr(x, "strategy"), "label")) {
+    stop("The excess and normalized AURC are not defined for the \"label\" ",
+         "strategy.", call. = FALSE)
+  }
+  r <- attr(x, "full_risk")
+  if (is.null(r)) {
+    stop("The curve has lost its attributes; use the unmodified result of ",
+         "selective_curve().", call. = FALSE)
+  }
+  undefined <- is.na(x$risk)
+  ideal <- pmax(0, 1 - (1 - r) / x$coverage)
+  ideal[undefined] <- NA_real_
+  random <- ifelse(undefined, NA_real_, r)
+  left <- if (extend) "constant" else "none"
+  c(aurc = sp_area(x$coverage, x$risk, left),
+    ideal = sp_area(x$coverage, ideal, left),
+    random = sp_area(x$coverage, random, left))
 }
 
 #' Area under the curve of any metric

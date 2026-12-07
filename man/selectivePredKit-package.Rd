@@ -15,13 +15,14 @@ The package never trains a model. It works on class probabilities:
 number. Lower is better (more confident), see \code{\link[=uncert_lc]{uncert_lc()}},
 \code{\link[=uncert_margin]{uncert_margin()}}, \code{\link[=uncert_entropy]{uncert_entropy()}} and \code{\link[=uncert_custom]{uncert_custom()}}.
 \item A \strong{target} says how the acceptance threshold is chosen:
-\code{\link[=target_threshold]{target_threshold()}}, \code{\link[=target_coverage]{target_coverage()}} or
-\code{\link[=target_metric]{target_metric()}}.
+\code{\link[=target_coverage]{target_coverage()}}, \code{\link[=target_metric]{target_metric()}}, \code{\link[=target_risk]{target_risk()}} (with a
+statistical guarantee), \code{\link[=target_cost]{target_cost()}} or \code{\link[=target_threshold]{target_threshold()}}.
 \item \code{\link[=selective_fit]{selective_fit()}} learns the threshold on a calibration set and returns a
 selector. \code{predict()} applies it to new data: a row is accepted when
 its score is less than or equal to the threshold, otherwise the
 prediction is withheld (abstain).
-\item \code{\link[=selective_curve]{selective_curve()}} and \code{\link[=aurc]{aurc()}} evaluate the risk-coverage trade-off.
+\item \code{\link[=selective_curve]{selective_curve()}}, \code{\link[=auc_all]{auc_all()}} and \code{\link[=auc_boot]{auc_boot()}} evaluate the
+risk-coverage trade-off.
 }
 }
 \seealso{

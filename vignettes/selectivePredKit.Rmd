@@ -1,0 +1,149 @@
+---
+title: "Selective classification with selectivePredKit"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Selective classification with selectivePredKit}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", fig.width = 6,
+                      fig.height = 4)
+```
+
+A selective classifier may answer "I do not know". It predicts when it is
+confident and abstains otherwise, for example to pass a difficult case to an
+expert. selectivePredKit adds this option to any classifier that returns class
+probabilities. It does not train models.
+
+## Data
+
+We simulate an imbalanced problem with three classes, in which the class
+`rare` makes up 5 % of the data. The probabilities are the true posterior
+probabilities, so they behave like the output of a well calibrated classifier.
+In practice `p` would come from your own model.
+
+```{r data}
+library(selectivePredKit)
+
+simulate <- function(n) {
+  prior <- c(common = 0.75, medium = 0.20, rare = 0.05)
+  y <- factor(sample(names(prior), n, TRUE, prob = prior),
+              levels = names(prior))
+  # three predictors; predictor k has mean 2 in class k and 0 otherwise
+  x <- matrix(rnorm(n * 3), ncol = 3)
+  i <- cbind(seq_len(n), as.integer(y))
+  x[i] <- x[i] + 2
+  p <- exp(2 * x) * rep(prior, each = n)
+  p <- p / rowSums(p)
+  colnames(p) <- names(prior)
+  list(p = p, y = y)
+}
+
+set.seed(1)
+cal  <- simulate(3000)   # calibration data: choose the threshold
+test <- simulate(2000)   # test data: evaluate
+```
+
+The classifier must not have been trained on the calibration data, and the
+test data must be used for neither training nor calibration.
+
+## Choosing what to accept
+
+`selective_fit()` learns a threshold on an uncertainty score. The default
+score is the margin between the two largest probabilities.
+
+```{r coverage}
+sel <- selective_fit(cal$p, cal$y, target = target_coverage(0.8))
+sel
+head(predict(sel, test$p))
+```
+
+A global threshold can reject a rare class far more often than the others.
+The class-conditional strategy uses one threshold per predicted class:
+
+```{r strategies}
+cc <- selective_fit(cal$p, cal$y, target = target_coverage(0.8),
+                    strategy = "class_conditional")
+
+evaluate <- function(sel) {
+  out <- predict(sel, test$p)
+  selective_measures(out$.accept, out$.pred_class, test$y)
+}
+rbind(global = evaluate(sel), class_conditional = evaluate(cc))
+```
+
+The columns `coverage_<class>` show how often each true class is accepted.
+Spreading the rejections more evenly has a price: the class-conditional
+strategy accepts some uncertain predictions of the smaller classes, so its
+overall risk is usually higher at the same coverage.
+
+## An error rate with a guarantee
+
+`target_metric()` finds a threshold that reaches a value on the calibration
+data, but new data can be worse. `target_risk()` gives a guarantee: with
+confidence `1 - delta`, the error rate among accepted observations is at most
+`risk`, provided that new data follow the same distribution.
+
+```{r risk}
+safe <- selective_fit(cal$p, cal$y, target = target_risk(0.05, delta = 0.05))
+safe
+evaluate(safe)[, c("coverage", "risk")]
+```
+
+With `strategy = "class_conditional"` the guarantee holds for every predicted
+class at the same time. This needs enough calibration observations in each
+predicted class; a class that cannot be certified is always rejected.
+
+## Costs
+
+If the cost of a rejection and of an error are known, `target_cost()` finds
+the cheapest threshold. The cost of an error can depend on the true class.
+
+```{r cost}
+selective_fit(cal$p, cal$y, target = target_cost(reject = 0.2))
+selective_fit(cal$p, cal$y,
+              target = target_cost(reject = 0.2,
+                                   error = c(common = 1, medium = 1, rare = 10)))
+```
+
+## Evaluation over all coverage levels
+
+```{r curve}
+cv_global <- selective_curve(sel, test$p, test$y)
+cv_cc     <- selective_curve(cc, test$p, test$y)
+rbind(global = auc_all(cv_global), class_conditional = auc_all(cv_cc))
+```
+
+AURC and AUGRC measure the overall risk. CA-AURC, CA-AUGRC and AUIC also take
+into account how rejection is spread over the classes. The class-wise
+areas and the plot of the class coverages show where the strategies differ:
+
+```{r by-class, fig.alt = "Class coverage against total coverage, global strategy"}
+ca_augrc(cv_global, by_class = TRUE)
+ca_augrc(cv_cc, by_class = TRUE)
+plot(cv_global, "class_coverage")
+```
+
+`naurc()` rates the score on a scale from 0 (ideal) to 1 (random), which makes
+classifiers with different error rates easier to compare.
+
+```{r naurc}
+naurc(cv_global)
+```
+
+Bootstrap intervals show how much the areas depend on the test sample. Use
+more samples in practice, for example `times = 1000`.
+
+```{r boot}
+set.seed(2)
+auc_boot(cc, test$p, test$y, times = 100)
+```
+
+## References
+
+Sağlam F, Özgen Ü, Uygun A, Dinçer OS, Albayrak C (2026). Selective
+classification under imbalance in multiclass settings: A novel metric for
+bias-aware risk-coverage evaluation. *Journal of Biomedical Informatics*, 181,
+105084. <https://doi.org/10.1016/j.jbi.2026.105084>

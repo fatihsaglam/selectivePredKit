@@ -1,7 +1,7 @@
 Package: selectivePredKit
 Title: Selective Classification with a Reject Option and Imbalance-Aware
     Evaluation
-Version: 0.0.0.9000
+Version: 0.1.0
 Authors@R:
     person("Fatih", "Sağlam", , "saglamf89@gmail.com", role = c("aut", "cre"))
 Description: Selective classification (classification with a reject option,
@@ -9,15 +9,16 @@ Description: Selective classification (classification with a reject option,
     classifier. From class probabilities, or posterior draws of them, the
     package computes uncertainty scores (least confidence, margin, entropy,
     predictive variance, mutual information), learns an acceptance threshold
-    from a target score, coverage or performance metric, and applies the
-    fitted selector to new data to decide whether to predict or abstain.
+    from a target score, coverage, performance metric, rejection cost or
+    guaranteed error rate, and applies the fitted selector to new data to
+    decide whether to predict or abstain.
     Includes the LABEL set-valued baseline (Sadinle et al., 2019).
     It implements the class-conditional coverage-matching selection and the
     imbalance-aware evaluation measures of Sağlam et al. (2026)
     <doi:10.1016/j.jbi.2026.105084>: class-specific coverage, generalized
     risk, the imbalance accuracy metric, and the areas under the
-    risk-coverage curves (AURC, AUGRC, AUAC, AUIC, CA-AURC, CA-AUGRC). The
-    package does not train models and does not depend on any modelling
+    risk-coverage curves (AURC, AUGRC, AUAC, AUIC, CA-AURC, CA-AUGRC), with
+    bootstrap confidence intervals. The package does not train models and does not depend on any modelling
     framework.
 URL: https://github.com/fatihsaglam/selectivePredKit
 BugReports: https://github.com/fatihsaglam/selectivePredKit/issues
@@ -28,8 +29,12 @@ Depends:
     R (>= 4.1.0)
 Imports:
     graphics,
+    grDevices,
     stats
 Suggests:
+    knitr,
+    rmarkdown,
     testthat (>= 3.0.0)
+VignetteBuilder: knitr
 Config/testthat/edition: 3
 Config/roxygen2/version: 8.1.1

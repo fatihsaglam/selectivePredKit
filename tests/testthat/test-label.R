@@ -3,7 +3,7 @@ test_that("LABEL thresholds are the split-conformal order statistics", {
   sel <- selective_fit(d$p, d$y, strategy = "label", target = target_level(0.1))
   for (k in seq_along(sel$classes)) {
     sk <- sort(d$p[as.integer(d$y) == k, k])
-    idx <- min(max(ceiling(0.1 * (length(sk) + 1) - 1), 1), length(sk))
+    idx <- ceiling(0.1 * (length(sk) + 1) - 1)
     expect_equal(unname(sel$threshold[k]), sk[idx])
   }
 })

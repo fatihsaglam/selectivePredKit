@@ -1,6 +1,19 @@
-# selectivePredKit (development version)
+# selectivePredKit 0.1.0
 
-* Initial version: uncertainty scores, three kinds of targets (threshold,
+First release.
+
+* `target_risk()`: acceptance threshold with a finite-sample guarantee on the
+  error rate, overall or for every predicted class.
+* `target_cost()`: threshold with the smallest average cost, with error costs
+  that can depend on the true class.
+* `eaurc()` and `naurc()`: excess and normalized AURC.
+* `auc_boot()`: bootstrap confidence intervals for all areas.
+* `ca_aurc()` and `ca_augrc()` return the area of every class with
+  `by_class = TRUE`.
+* LABEL: a class with too few calibration observations for the requested
+  level is now included in every set, so that the error level is respected.
+* Vignette with a complete example.
+* Uncertainty scores, three kinds of targets (threshold,
   coverage, metric), `selective_fit()`, `predict()` for new data.
 * Class-conditional coverage-matching selection
   (`selective_fit(strategy = "class_conditional")`) from Sağlam et al. (2026).

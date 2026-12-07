@@ -1,6 +1,7 @@
 ^.*\.Rproj$
 ^LICENSE\.md$
-^NEWS\.md$
+^cran-comments\.md$
+^state$
 ^README\.Rmd$
 ^Rplots\.pdf$
 ^\.Rhistory$

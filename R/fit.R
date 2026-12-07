@@ -41,26 +41,31 @@
 #'   [uncert_var()] and [uncert_mi()] give posterior draws instead, an
 #'   array with dimensions observations x classes x draws.
 #' @param truth True classes, one per row. Optional for
-#'   [target_threshold()] and [target_coverage()], required for
-#'   [target_metric()]. When supplied, the calibration curve and the
+#'   [target_threshold()] and [target_coverage()], required for the other
+#'   targets and for the `"label"` strategy. When supplied, the calibration curve and the
 #'   selective measures at the chosen threshold are stored.
 #' @param score An uncertainty score, see [uncert_custom()]. Lower means more
 #'   confident. Default [uncert_margin()].
 #' @param target How the threshold is chosen, see [target_threshold()],
-#'   [target_coverage()] and [target_metric()].
-#' @param strategy `"global"` (default) or `"class_conditional"`, see
-#'   Strategies.
+#'   [target_coverage()], [target_metric()], [target_risk()] and
+#'   [target_cost()].
+#' @param strategy `"global"` (default), `"class_conditional"` or `"label"`,
+#'   see Strategies.
 #' @param n_grid Number of coverage levels in `[0, 1]` scanned for the metric
 #'   target and for the stored curve.
 #'
 #' @return An object of class `sp_selector`, a list with elements `score`,
 #'   `target`, `strategy`, `threshold` (named numeric vector with one
 #'   threshold per predicted class; all equal for the global strategy),
-#'   `level` (the coverage level `alpha` that was used, `NA` for a threshold
-#'   target), `classes`, `n`, `coverage` (realised on the calibration data),
+#'   `level` (the coverage level `alpha` that was used, `NA` for threshold,
+#'   risk and cost targets), `classes`, `n`, `coverage` (realised on the calibration data),
 #'   `performance` (named numeric vector of [selective_measures()], only with
 #'   `truth`), `curve` (only with `truth`), `cal` (calibration scores,
-#'   predictions and truth) and `call`.
+#'   predictions and truth), `guarantee` (only for [target_risk()]: data
+#'   frame with the accepted calibration observations, their errors and the
+#'   upper bound of the risk, per predicted class for the class-conditional
+#'   strategy), `cost` (only for [target_cost()]: average cost on the
+#'   calibration data) and `call`.
 #' @references
 #' Sağlam F, Özgen Ü, Uygun A, Dinçer OS, Albayrak C (2026). Selective
 #' classification under imbalance in multiclass settings: A novel metric for
@@ -92,6 +97,14 @@
 #' sel3 <- selective_fit(cal$p, cal$y, strategy = "class_conditional")
 #' sel3
 #'
+#' # Error rate of at most 15 % on accepted rows, with 95 % confidence
+#' sel4 <- selective_fit(cal$p, cal$y, target = target_risk(0.15))
+#' sel4
+#'
+#' # Rejecting costs 0.2, an error costs 1
+#' sel5 <- selective_fit(cal$p, cal$y, target = target_cost(reject = 0.2))
+#' sel5
+#'
 #' # Apply to new data: predict or abstain (NA)
 #' head(predict(sel2, new$p))
 #' @export
@@ -111,9 +124,9 @@ selective_fit <- function(probs, truth = NULL, score = uncert_margin(),
   if (!is.numeric(n_grid) || length(n_grid) != 1L || n_grid < 2) {
     stop("`n_grid` must be a single number >= 2.", call. = FALSE)
   }
-  if (target$type == "metric" && is.null(truth)) {
-    stop("`truth` is required when the target is target_metric().",
-         call. = FALSE)
+  if (target$type %in% c("metric", "risk", "cost") && is.null(truth)) {
+    stop(sprintf("`truth` is required when the target is target_%s().",
+                 target$type), call. = FALSE)
   }
   if (strategy == "label" && is.null(truth)) {
     stop("`truth` is required for the \"label\" strategy.", call. = FALSE)
@@ -121,8 +134,9 @@ selective_fit <- function(probs, truth = NULL, score = uncert_margin(),
   if (target$type == "level" && strategy != "label") {
     stop("target_level() is only for strategy = \"label\".", call. = FALSE)
   }
-  if (strategy == "label" && target$type == "threshold") {
-    stop("target_threshold() does not apply to the \"label\" strategy; ",
+  if (strategy == "label" && target$type %in% c("threshold", "risk", "cost")) {
+    stop("target_", target$type,
+         "() does not apply to the \"label\" strategy; ",
          "use target_level(), target_coverage() or target_metric().",
          call. = FALSE)
   }
@@ -141,11 +155,15 @@ selective_fit <- function(probs, truth = NULL, score = uncert_margin(),
   y <- if (is.null(truth)) NULL else sp_as_truth(truth, classes, n)
   s <- sp_compute_score(score, P, prep$draws)
   pred <- sp_pred_class(P)
-  thr_fun <- sp_make_thr_fun(s, pred, classes, strategy, cal_truth = y,
-                             cal_P = P)
+  # risk and cost targets report classes without predictions themselves
+  thr_fun <- sp_make_thr_fun(s, pred, classes, strategy,
+                             warn = !target$type %in% c("risk", "cost"),
+                             cal_truth = y, cal_P = P)
   alphas <- seq(0, 1, length.out = n_grid)
 
   level <- NA_real_
+  guarantee <- NULL
+  cost <- NULL
   threshold <- switch(
     target$type,
     threshold = stats::setNames(rep(target$threshold, K), classes),
@@ -183,6 +201,16 @@ selective_fit <- function(probs, truth = NULL, score = uncert_margin(),
         ), call. = FALSE)
         stats::setNames(rep(-Inf, K), classes)
       }
+    },
+    risk = {
+      fit <- sp_fit_risk(target, strategy, s, pred, y, classes)
+      guarantee <- fit$guarantee
+      fit$threshold
+    },
+    cost = {
+      fit <- sp_fit_cost(target, strategy, s, pred, y, classes)
+      cost <- fit$cost
+      fit$threshold
     }
   )
 
@@ -197,7 +225,7 @@ selective_fit <- function(probs, truth = NULL, score = uncert_margin(),
     perf <- pm[setdiff(names(pm), "n_accepted")]
     curve <- sp_as_curve(
       sp_sweep(thr_fun, alphas, strategy, s, pred, y, P, classes),
-      score, strategy, classes
+      score, strategy, classes, mean(pred != y)
     )
   }
 
@@ -206,7 +234,7 @@ selective_fit <- function(probs, truth = NULL, score = uncert_margin(),
          threshold = threshold, level = level, classes = classes, n = n,
          coverage = mean(accept), performance = perf, curve = curve,
          cal = list(score = s, pred = pred, truth = y, probs = P),
-         call = call),
+         guarantee = guarantee, cost = cost, call = call),
     class = "sp_selector"
   )
 }
@@ -246,6 +274,17 @@ print.sp_selector <- function(x, ...) {
         paste(keep, format(round(x$performance[keep], 4)), sep = " = ",
               collapse = ", "),
         "\n", sep = "")
+  }
+  if (!is.null(x$guarantee)) {
+    g <- x$guarantee
+    b <- ifelse(is.na(g$risk_bound), "not certified",
+                paste("risk <=", format(round(g$risk_bound, 4))))
+    if (x$strategy != "global") b <- paste0(g$group, ": ", b)
+    cat("  guarantee  : ", paste(b, collapse = ", "), " (confidence ",
+        format(1 - x$target$delta), ")\n", sep = "")
+  }
+  if (!is.null(x$cost)) {
+    cat("  mean cost  : ", format(round(x$cost, 4)), "\n", sep = "")
   }
   invisible(x)
 }

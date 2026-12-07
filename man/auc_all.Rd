@@ -18,9 +18,9 @@ auac(x, extend = FALSE)
 
 auic(x)
 
-ca_aurc(x, extend = FALSE)
+ca_aurc(x, extend = FALSE, by_class = FALSE)
 
-ca_augrc(x, extend = FALSE)
+ca_augrc(x, extend = FALSE, by_class = FALSE)
 
 auc_all(x, extend = FALSE)
 }
@@ -28,9 +28,12 @@ auc_all(x, extend = FALSE)
 \item{x}{An \code{sp_curve} computed with \code{truth}, or a fitted \code{sp_selector}.}
 
 \item{extend}{Complete the area to coverage 0, see Details.}
+
+\item{by_class}{Return the area of every class instead of their average.}
 }
 \value{
-A single number (a named vector for \code{auc_all()}).
+A single number; a named vector for \code{auc_all()} and for
+\code{by_class = TRUE}.
 }
 \description{
 Scalar summaries of a risk-coverage evaluation, following Sağlam et al.
@@ -76,6 +79,7 @@ y <- factor(apply(p, 1, function(r) sample(colnames(p), 1, prob = r)),
 cv <- selective_curve(p, y)
 auc_all(cv)
 aurc(cv)
+ca_aurc(cv, by_class = TRUE)
 }
 \references{
 Sağlam F, Özgen Ü, Uygun A, Dinçer OS, Albayrak C (2026). Selective
@@ -88,5 +92,6 @@ selective classification systems. \emph{Advances in Neural Information
 Processing Systems}, 37, 2323-2347.
 }
 \seealso{
-\code{\link[=selective_curve]{selective_curve()}}
+\code{\link[=selective_curve]{selective_curve()}}, \code{\link[=eaurc]{eaurc()}} for normalized versions of the
+AURC, \code{\link[=auc_boot]{auc_boot()}} for confidence intervals
 }

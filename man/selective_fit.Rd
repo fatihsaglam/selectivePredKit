@@ -25,18 +25,19 @@ prefix is dropped. Rows must sum to 1 (tolerance 0.01). For the scores
 array with dimensions observations x classes x draws.}
 
 \item{truth}{True classes, one per row. Optional for
-\code{\link[=target_threshold]{target_threshold()}} and \code{\link[=target_coverage]{target_coverage()}}, required for
-\code{\link[=target_metric]{target_metric()}}. When supplied, the calibration curve and the
+\code{\link[=target_threshold]{target_threshold()}} and \code{\link[=target_coverage]{target_coverage()}}, required for the other
+targets and for the \code{"label"} strategy. When supplied, the calibration curve and the
 selective measures at the chosen threshold are stored.}
 
 \item{score}{An uncertainty score, see \code{\link[=uncert_custom]{uncert_custom()}}. Lower means more
 confident. Default \code{\link[=uncert_margin]{uncert_margin()}}.}
 
 \item{target}{How the threshold is chosen, see \code{\link[=target_threshold]{target_threshold()}},
-\code{\link[=target_coverage]{target_coverage()}} and \code{\link[=target_metric]{target_metric()}}.}
+\code{\link[=target_coverage]{target_coverage()}}, \code{\link[=target_metric]{target_metric()}}, \code{\link[=target_risk]{target_risk()}} and
+\code{\link[=target_cost]{target_cost()}}.}
 
-\item{strategy}{\code{"global"} (default) or \code{"class_conditional"}, see
-Strategies.}
+\item{strategy}{\code{"global"} (default), \code{"class_conditional"} or \code{"label"},
+see Strategies.}
 
 \item{n_grid}{Number of coverage levels in \verb{[0, 1]} scanned for the metric
 target and for the stored curve.}
@@ -52,11 +53,15 @@ target and for the stored curve.}
 An object of class \code{sp_selector}, a list with elements \code{score},
 \code{target}, \code{strategy}, \code{threshold} (named numeric vector with one
 threshold per predicted class; all equal for the global strategy),
-\code{level} (the coverage level \code{alpha} that was used, \code{NA} for a threshold
-target), \code{classes}, \code{n}, \code{coverage} (realised on the calibration data),
+\code{level} (the coverage level \code{alpha} that was used, \code{NA} for threshold,
+risk and cost targets), \code{classes}, \code{n}, \code{coverage} (realised on the calibration data),
 \code{performance} (named numeric vector of \code{\link[=selective_measures]{selective_measures()}}, only with
 \code{truth}), \code{curve} (only with \code{truth}), \code{cal} (calibration scores,
-predictions and truth) and \code{call}.
+predictions and truth), \code{guarantee} (only for \code{\link[=target_risk]{target_risk()}}: data
+frame with the accepted calibration observations, their errors and the
+upper bound of the risk, per predicted class for the class-conditional
+strategy), \code{cost} (only for \code{\link[=target_cost]{target_cost()}}: average cost on the
+calibration data) and \code{call}.
 }
 \description{
 Learns the acceptance threshold(s) on a calibration set of class
@@ -120,6 +125,14 @@ sel2
 # One threshold per predicted class (equal coverage for every class)
 sel3 <- selective_fit(cal$p, cal$y, strategy = "class_conditional")
 sel3
+
+# Error rate of at most 15 \% on accepted rows, with 95 \% confidence
+sel4 <- selective_fit(cal$p, cal$y, target = target_risk(0.15))
+sel4
+
+# Rejecting costs 0.2, an error costs 1
+sel5 <- selective_fit(cal$p, cal$y, target = target_cost(reject = 0.2))
+sel5
 
 # Apply to new data: predict or abstain (NA)
 head(predict(sel2, new$p))
